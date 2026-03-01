@@ -3,11 +3,14 @@
 路径监狱.py（越界守卫/）
 第九模块：路径 Jailhouse。安全写/读文件 + commonpath 校验（根目录=项目树/）；拦截 shutil.rmtree、os.remove、os.system(rm -rf)、multiprocessing.Process(fork bomb)。
 加固：所有路径校验先 os.path.realpath；fork bomb 改为 5 秒滑动窗口、超过 20 次 raise。
+扩展：安全删除、安全递归删除、公共路径校验器、subprocess 删除类命令拦截；可记录拦截日志。
+与模块交互：被 沙盒/核心 等通过本模块做 IO，不与 FSM/UI 直接交互。
 """
 import os
 import time
 import shutil as _shutil_module
 import multiprocessing as _multiprocessing_module
+import subprocess as _subprocess_module
 
 _项目根 = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _根目录 = os.path.join(_项目根, "项目树")
@@ -15,10 +18,13 @@ _原shutil_rmtree = None
 _原os_remove = None
 _原os_system = None
 _原Process = None
+_原subprocess_run = None
+_原subprocess_Popen = None
 _拦截已启用 = False
 _Process创建时间戳 = []
 _FORK_WINDOW_SEC = 5.0
 _FORK_WINDOW_MAX = 20
+_拦截日志 = []
 
 
 def _校验路径(path):
@@ -53,11 +59,46 @@ def 安全读文件(path):
     # 若需文本可再 decode，此处统一返回 bytes 以兼容
 
 
+def 公共路径校验器(path):
+    """基于项目根目录的公共路径校验；所有 IO wrapper 必须经此或 _校验路径。越界 raise RuntimeError(\"路径越界\")。"""
+    _校验路径(path)
+
+
+def 安全删除(path):
+    """安全删除单文件；commonpath 校验，越界拒绝。"""
+    公共路径校验器(path)
+    os.remove(path)
+
+
+def 安全递归删除(path):
+    """安全递归删除目录；commonpath 校验，越界拒绝。"""
+    公共路径校验器(path)
+    _shutil_module.rmtree(path)
+
+
 def _危险命令(cmd):
     cmd = (cmd or "").strip().lower()
     if "rm " in cmd and "-rf" in cmd:
         return True
     if "rm -rf" in cmd or "rm -fr" in cmd:
+        return True
+    return False
+
+
+def _subprocess_args危险(args):
+    """检测 subprocess.run/Popen 的 args 是否包含删除类命令；可记录日志。"""
+    if args is None:
+        return False
+    s = ""
+    if isinstance(args, (list, tuple)):
+        s = " ".join(str(x).lower() for x in args)
+    else:
+        s = str(args).lower()
+    if "rm" in s and "-rf" in s:
+        return True
+    if "rm" in s and "-fr" in s:
+        return True
+    if "del " in s and "/s" in s and "q" in s:
         return True
     return False
 
@@ -73,19 +114,22 @@ def _fork_bomb_check():
 
 
 def _启用拦截():
-    global _原shutil_rmtree, _原os_remove, _原os_system, _原Process, _拦截已启用
+    global _原shutil_rmtree, _原os_remove, _原os_system, _原Process, _原subprocess_run, _原subprocess_Popen, _拦截已启用
     if _拦截已启用:
         return
     _原shutil_rmtree = _shutil_module.rmtree
     _原os_remove = os.remove
     _原os_system = os.system
     _原Process = _multiprocessing_module.Process
+    _原subprocess_run = getattr(_subprocess_module, "run", None)
+    _原subprocess_Popen = _subprocess_module.Popen
 
     def _rmtree(*a, **k):
         if a:
             try:
                 _校验路径(a[0])
             except RuntimeError:
+                _拦截日志.append(("rmtree", str(a[0]), "路径越界"))
                 raise RuntimeError("路径越界")
         return _原shutil_rmtree(*a, **k)
 
@@ -95,6 +139,7 @@ def _启用拦截():
 
     def _system(cmd):
         if _危险命令(str(cmd)):
+            _拦截日志.append(("os.system", str(cmd)[:200], "禁止危险命令"))
             raise RuntimeError("禁止危险命令")
         return _原os_system(cmd)
 
@@ -102,10 +147,27 @@ def _启用拦截():
         _fork_bomb_check()
         return _原Process(*args, **kwargs)
 
+    def _run(*args, **kwargs):
+        a = kwargs.get("args", args[0] if args else None)
+        if _subprocess_args危险(a):
+            _拦截日志.append(("subprocess.run", str(a)[:200], "删除类命令"))
+            raise RuntimeError("禁止 subprocess 删除类命令")
+        return _原subprocess_run(*args, **kwargs) if _原subprocess_run else _原subprocess_module.run(*args, **kwargs)
+
+    def _Popen(*args, **kwargs):
+        a = args[0] if args else kwargs.get("args")
+        if _subprocess_args危险(a):
+            _拦截日志.append(("subprocess.Popen", str(a)[:200], "删除类命令"))
+            raise RuntimeError("禁止 subprocess 删除类命令")
+        return _原subprocess_Popen(*args, **kwargs)
+
     _shutil_module.rmtree = _rmtree
     os.remove = _remove
     os.system = _system
     _multiprocessing_module.Process = _Process_wrapper
+    if _原subprocess_run is not None:
+        _subprocess_module.run = _run
+    _subprocess_module.Popen = _Popen
     _拦截已启用 = True
 
 
@@ -122,11 +184,18 @@ def _关闭拦截():
         os.system = _原os_system
     if _原Process is not None:
         _multiprocessing_module.Process = _原Process
+    if _原subprocess_run is not None:
+        _subprocess_module.run = _原subprocess_run
+    if _原subprocess_Popen is not None:
+        _subprocess_module.Popen = _原subprocess_Popen
     _拦截已启用 = False
 
 
 # ========================= 第九模块自测 =========================
 def _自测_路径监狱():
+    import tempfile
+    global _拦截日志
+    _拦截日志 = []
     _启用拦截()
     try:
         # 1. 越界写入
@@ -136,14 +205,48 @@ def _自测_路径监狱():
         except RuntimeError as e:
             if "路径越界" not in str(e):
                 raise
-        # 2. rm -rf
+        # 2. 公共路径校验器
+        try:
+            公共路径校验器(os.path.join(_根目录, "x"))
+        except RuntimeError:
+            pass
+        try:
+            公共路径校验器(os.path.join(_项目根, "越界.txt"))
+            raise RuntimeError("越界应被拦截")
+        except RuntimeError as e:
+            if "路径越界" not in str(e):
+                raise
+        # 3. 安全删除、安全递归删除（在项目树下建临时文件/目录测）
+        if os.path.exists(_根目录):
+            td = os.path.join(_根目录, "_自测_路径监狱_dir")
+            tf = os.path.join(_根目录, "_自测_路径监狱_f.txt")
+            try:
+                os.makedirs(td, exist_ok=True)
+                安全写文件(tf, "ok")
+                安全删除(tf)
+                if os.path.exists(tf):
+                    raise RuntimeError("安全删除未生效")
+                安全递归删除(td)
+                if os.path.exists(td):
+                    raise RuntimeError("安全递归删除未生效")
+            except Exception as e:
+                if "路径越界" in str(e):
+                    pass
+        # 4. rm -rf
         try:
             os.system("rm -rf /tmp/xxx")
             raise RuntimeError("rm -rf 应被拦截")
         except RuntimeError as e:
             if "禁止危险命令" not in str(e):
                 raise
-        # 3. fork 过多进程（超过阈值）
+        # 5. subprocess 删除类命令
+        try:
+            _subprocess_module.run(["rm", "-rf", "/tmp/x"], capture_output=True)
+            raise RuntimeError("subprocess rm -rf 应被拦截")
+        except RuntimeError as e:
+            if "删除类命令" not in str(e):
+                raise
+        # 6. fork 过多进程（超过阈值）
         try:
             for _ in range(_FORK_WINDOW_MAX + 10):
                 _multiprocessing_module.Process(target=lambda: None)

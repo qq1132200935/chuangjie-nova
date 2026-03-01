@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-Pro流程控制器.py
+Pro流程控制器.py（流程控制/）
 
 流程控制层职责：
 1. 需求拆解
@@ -9,9 +9,22 @@ Pro流程控制器.py
 4. 管理系统运行异常等级（L1-L5）
 5. 单步失败回退
 6. checkpoint 回溯
+7. 任务树绑定 FSM、阶段回退、自动回退（第十一模块）
 
-⚠ 不实现真实逻辑，仅定义结构。
+与模块交互：调用 状态机引擎、异常分级映射、越界守卫；不修改三进程入口。
 """
+
+
+# 阶段枚举与数据驱动 FSM 阶段名对应（与 阶段转移表.json 一致）
+阶段枚举到字符串 = {
+    "需求阶段": "REQUIREMENT",
+    "架构阶段": "ARCH",
+    "结构阶段": "STRUCTURE",
+    "任务拆分阶段": "TASK_SPLIT",
+    "执行阶段": "EXECUTE",
+    "校验阶段": "VERIFY",
+    "完成阶段": "COMPLETE",
+}
 
 
 class Pro流程控制器:
@@ -36,6 +49,11 @@ class Pro流程控制器:
         # -------------------------
         self.checkpoint回溯 = None
 
+        # -------------------------
+        # 回退日志（第十一模块）
+        # -------------------------
+        self.回退日志 = []
+
     # =========================
     # 异常等级接收接口
     # =========================
@@ -48,6 +66,13 @@ class Pro流程控制器:
         不允许读取风险等级。
         """
         self.异常等级 = 映射异常等级
+
+    def 异常映射并接收(self, 异常):
+        """第十一模块：将异常经 异常分级映射 转译后写入 异常等级，并返回统一结构。"""
+        from 流程控制.异常分级映射 import 映射, 映射并返回等级
+        等级 = 映射并返回等级(异常)
+        self.异常等级接收接口(等级)
+        return 映射(异常)
 
     # =========================
     # 流程接口层
@@ -95,6 +120,48 @@ class Pro流程控制器:
         return 数据驱动FSM引擎(状态总线=状态总线)
 
     # =========================
+    # 第十一模块 任务树绑定 FSM、阶段回退、自动回退
+    # =========================
+
+    def 同步任务树阶段(self, 任务树状态, fsm):
+        """阶段变化后，将 FSM 当前阶段同步到任务树状态（任务树绑定 FSM）。任务树状态 为可变 dict，会写入 fsm_stage。"""
+        if 任务树状态 is None:
+            return
+        if hasattr(fsm, "当前阶段"):
+            stage = getattr(fsm.当前阶段, "value", fsm.当前阶段) or str(fsm.当前阶段)
+            任务树状态["fsm_stage"] = stage
+
+    def 阶段回退(self, fsm, 状态总线=None):
+        """回退到上一安全阶段（上一阶段）；支持阶段回退。"""
+        if not hasattr(fsm, "上一阶段") or not hasattr(fsm, "当前阶段"):
+            return
+        prev = fsm.上一阶段
+        if prev is None:
+            return
+        fsm.当前阶段 = prev
+        fsm.上一阶段 = None
+        if 状态总线 is not None and hasattr(状态总线, "获取队列"):
+            try:
+                状态总线.获取队列().put(("阶段回退", {"目标阶段": str(prev)}))
+            except Exception:
+                pass
+
+    def 自动回退(self, fsm, 状态总线=None, 失败原因=None):
+        """阶段失败时自动回退至上一安全阶段，输出回退日志，触发状态总线通知。"""
+        if not hasattr(fsm, "上一阶段") or not hasattr(fsm, "当前阶段"):
+            return
+        from_phase = str(getattr(fsm.当前阶段, "value", fsm.当前阶段))
+        self.阶段回退(fsm, 状态总线)
+        to_phase = str(getattr(fsm.当前阶段, "value", fsm.当前阶段))
+        log_entry = {"从": from_phase, "到": to_phase, "原因": 失败原因 or ""}
+        self.回退日志.append(log_entry)
+        if 状态总线 is not None and hasattr(状态总线, "获取队列"):
+            try:
+                状态总线.获取队列().put(("回退日志", log_entry))
+            except Exception:
+                pass
+
+    # =========================
     # 第八模块 网络阀门通电：UI 可控制断网
     # =========================
 
@@ -105,3 +172,32 @@ class Pro流程控制器:
             开启断网模式()
         else:
             关闭断网模式()
+
+
+# ========================= 第十一模块 Pro 流程控制器自测 =========================
+def _自测_Pro流程控制器():
+    ctrl = Pro流程控制器()
+    # 异常映射并接收
+    d = ctrl.异常映射并接收(SyntaxError("invalid"))
+    if d.get("等级") != "L1" or ctrl.异常等级 != "L1":
+        raise RuntimeError("异常映射并接收失败")
+    # 创建 FSM、同步任务树、阶段回退、自动回退
+    fsm = ctrl.创建数据驱动FSM()
+    task_tree = {}
+    fsm.transition("ARCH", task_tree)
+    ctrl.同步任务树阶段(task_tree, fsm)
+    if task_tree.get("fsm_stage") != "ARCH":
+        raise RuntimeError("同步任务树阶段失败")
+    ctrl.阶段回退(fsm)
+    if fsm.当前阶段 != "REQUIREMENT":
+        raise RuntimeError("阶段回退失败")
+    fsm.transition("ARCH", {})
+    fsm.transition("STRUCTURE", {})
+    ctrl.自动回退(fsm, 失败原因="测试")
+    if len(ctrl.回退日志) < 1:
+        raise RuntimeError("自动回退未写日志")
+    print("Pro流程控制器测试通过")
+
+
+if __name__ == "__main__":
+    _自测_Pro流程控制器()
