@@ -17,6 +17,8 @@ def _消息转状态(msg):
         return "done"
     if 类型 == "错误":
         return "error"
+    if 类型 == "异常等级":
+        return "error"
     return None
 
 
@@ -65,6 +67,10 @@ def ui_main(queue, pipe_kill_send, pipe_done_send, root_path):
         def on_timer():
             msg = bus.拉取()
             if msg:
+                if msg[0] == "restore_monkey_state":
+                    ps = getattr(controller, "_宠物状态机", None)
+                    if ps and hasattr(ps, "进入状态"):
+                        ps.进入状态(msg[1])
                 state = _消息转状态(msg)
                 if state:
                     controller.处理状态(state)
@@ -109,6 +115,10 @@ def ui_main(queue, pipe_kill_send, pipe_done_send, root_path):
     for _ in range(10000):
         msg = bus.拉取()
         if msg:
+            if msg[0] == "restore_monkey_state":
+                ps = getattr(controller, "_宠物状态机", None)
+                if ps and hasattr(ps, "进入状态"):
+                    ps.进入状态(msg[1])
             state = _消息转状态(msg)
             if state:
                 controller.处理状态(state)

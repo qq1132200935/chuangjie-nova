@@ -38,16 +38,24 @@ def sandbox_main(queue, pipe_done_recv, root_path):
     fsm = 状态机核心()
 
     print("[TEST][Sandbox] 进程已启动，Queue/pipe_done_recv/存档器/运行时/FSM 已就绪")
-    data = 存档器.读取()
-    if data and isinstance(data.get("task_tree"), dict):
-        tt = data["task_tree"]
-        if tt.get("fsm_stage"):
-            try:
-                fsm.当前阶段游标 = 阶段[tt["fsm_stage"]]
-            except (KeyError, TypeError):
-                fsm.当前阶段游标 = 阶段.需求阶段
-        if tt.get("stage_checkpoint_hash") is not None:
-            fsm.阶段校验哈希 = tt["stage_checkpoint_hash"]
+    # 启动恢复接线：程序初始化完成后在 UI 生效前恢复 FSM、任务树、猴子状态
+    def _启动恢复_加载():
+        data = 存档器.读取()
+        if not data:
+            return
+        if isinstance(data.get("task_tree"), dict):
+            tt = data["task_tree"]
+            if tt.get("fsm_stage"):
+                try:
+                    fsm.当前阶段游标 = 阶段[tt["fsm_stage"]]
+                except (KeyError, TypeError):
+                    fsm.当前阶段游标 = 阶段.需求阶段
+            if tt.get("stage_checkpoint_hash") is not None:
+                fsm.阶段校验哈希 = tt["stage_checkpoint_hash"]
+        队列 = bus.获取队列()
+        队列.put(("restore_task_tree", data.get("task_tree")))
+        队列.put(("restore_monkey_state", data.get("monkey_state", "idle")))
+    _启动恢复_加载()
 
     fd, 演示路径 = tempfile.mkstemp(suffix=".txt", prefix="创界Nova_")
     os.close(fd)
@@ -68,7 +76,15 @@ def sandbox_main(queue, pipe_done_recv, root_path):
 
     deadline = time.time() + 60
     done_received = False
+    已因回滚退出 = False
     while time.time() < deadline:
+        if getattr(运行时, "_回滚请求", False):
+            运行时._回滚请求 = False
+            已因回滚退出 = True
+            print("[TEST][Sandbox] 资源猎犬触发 kill，finalize(False) 回滚")
+            fsm.阶段回退(getattr(fsm, "当前阶段游标", 阶段.需求阶段))
+            运行时.finalize(False)
+            break
         if pipe_done_recv.poll():
             try:
                 cmd = pipe_done_recv.recv()
@@ -101,7 +117,7 @@ def sandbox_main(queue, pipe_done_recv, root_path):
             break
         time.sleep(0.2)
 
-    if not done_received:
+    if not done_received and not 已因回滚退出:
         print("[TEST][Sandbox] 超时未收到 done，finalize(False) 回滚")
         fsm.阶段回退(getattr(fsm, "当前阶段游标", 阶段.需求阶段))
         运行时.finalize(False)

@@ -2,14 +2,31 @@
 """
 运行时管理器.py
 串行 RuntimeManager：同时仅允许一个 active_worker；finalize(True) 仅在 worker 完成标记+exitcode==0 时执行存档。
+资源猎犬通电：启动 worker 后自动启动单点资源监控线程，worker 结束或 finalize 时自动停止。
 """
-
 import os
 import shutil
 import time
 import uuid
+import threading
 from abc import ABC, abstractmethod
 from multiprocessing import Process
+
+
+def _猎犬循环(获取worker, 监控器, 回滚回调, 停止事件):
+    """单点资源猎犬线程：轮询 active_worker，超限 kill 后调用回滚回调，不重复启动，停止事件置位后退出。"""
+    while not 停止事件.is_set():
+        w = 获取worker()
+        if w is None:
+            停止事件.wait(1)
+            continue
+        try:
+            r = 监控器.轮询(w)
+            if r == "killed":
+                回滚回调()
+        except Exception:
+            pass
+        停止事件.wait(1)
 
 
 def _worker入口(队列, 任务id):
@@ -96,6 +113,14 @@ class 运行时管理器:
         self._worker完成标记 = False
         # 修正八：防止双重 finalize
         self._已收口 = False
+        # 资源猎犬通电：单点监控线程，不重复启动，finalize 时停止
+        self._猎犬监控器 = None
+        self._猎犬停止 = None
+        self._猎犬线程 = None
+        self._回滚请求 = False
+        # 第六模块 Runtime 多态：不再直接 subprocess，委托给 runtime
+        from 沙盒.Python运行时 import Python运行时
+        self.runtime = Python运行时(self._状态总线)
 
     @classmethod
     def 获取实例(cls, 状态总线实例=None, 状态存档器实例=None):
@@ -130,13 +155,26 @@ class 运行时管理器:
         self._本次任务id = 任务id
 
         队列 = self._状态总线.获取队列()
-        for 路径 in 目标文件列表:
-            bak路径 = 路径 + "." + 任务id + ".bak"
-            shutil.copy2(路径, bak路径)
+        self.runtime.mount(目标文件列表, 任务id)
+        self.runtime.execute(_worker入口, (队列, 任务id))
+        self.active_worker = self.runtime.进程
+        self._回滚请求 = False
+        # 资源猎犬通电：启动成功后创建单点资源猎犬并启动
+        from 进程安全.资源监控器 import 资源监控器
+        self._猎犬监控器 = 资源监控器()
+        self._猎犬停止 = threading.Event()
+        队列_obj = self._状态总线.获取队列()
 
-        proc = Process(target=_worker入口, args=(队列, 任务id))
-        proc.start()
-        self.active_worker = proc
+        def _回滚回调():
+            self._回滚请求 = True
+            队列_obj.put(("异常等级", "L5"))
+
+        self._猎犬线程 = threading.Thread(
+            target=_猎犬循环,
+            args=(self.获取active_worker, self._猎犬监控器, _回滚回调, self._猎犬停止),
+            daemon=True,
+        )
+        self._猎犬线程.start()
         return 任务id
 
     def finalize(self, success, task_tree=None, monkey_state=None):
@@ -148,6 +186,16 @@ class 运行时管理器:
             print("DEBUG finalize: 已收口=True，跳过本次调用（finalize 只执行一次）")
             return
         self._已收口 = True
+        # 资源猎犬通电：任务结束或异常退出时停止猎犬
+        if getattr(self, "_猎犬停止", None) is not None:
+            self._猎犬停止.set()
+        if getattr(self, "_猎犬线程", None) is not None and self._猎犬线程.is_alive():
+            self._猎犬线程.join(timeout=2)
+        self._猎犬线程 = None
+        self._猎犬监控器 = None
+        self._猎犬停止 = None
+        if getattr(self, "runtime", None) is not None:
+            self.runtime.destroy()
 
         worker = self.active_worker
         if worker is None:
@@ -188,10 +236,7 @@ class 运行时管理器:
                 if not os.path.isfile(bak路径):
                     continue
                 shutil.copy2(bak路径, 路径)
-                try:
-                    os.remove(bak路径)
-                except OSError:
-                    pass
+                # 异常退出不删除 .bak，保留供排查
         else:
             for 路径 in 目标文件列表:
                 bak路径 = 路径 + "." + 任务id + ".bak"

@@ -64,3 +64,44 @@ class Pro流程控制器:
 
     def 单步失败回退接口(self):
         pass
+
+    # =========================
+    # 第五模块 FSM 通电：阶段推进改为调用 fsm.transition，任务成功后校验锚点
+    # =========================
+
+    def 阶段推进(self, fsm, 目标阶段, 当前任务树状态):
+        """原阶段推进逻辑改为调用 fsm.transition。"""
+        if hasattr(fsm, "transition"):
+            fsm.transition(目标阶段, 当前任务树状态)
+        elif hasattr(fsm, "阶段推进"):
+            fsm.阶段推进(目标阶段)
+
+    def 校验锚点并回滚(self, fsm, 外部hash):
+        """任务成功后调用 fsm.校验锚点(外部hash)，若 False 触发回滚。"""
+        if not hasattr(fsm, "校验锚点"):
+            return True
+        ok = fsm.校验锚点(外部hash)
+        if not ok:
+            self.异常等级 = "L5"
+        return ok
+
+    # =========================
+    # FSM 数据化通电：使用 数据驱动FSM引擎，阶段名全部字符串
+    # =========================
+
+    def 创建数据驱动FSM(self, 状态总线=None):
+        """返回 数据驱动FSM引擎 实例，用于 fsm.transition(\"ARCH\", 当前任务树状态) 等字符串阶段推进。"""
+        from 状态机引擎.状态机核心 import 数据驱动FSM引擎
+        return 数据驱动FSM引擎(状态总线=状态总线)
+
+    # =========================
+    # 第八模块 网络阀门通电：UI 可控制断网
+    # =========================
+
+    def 设置网络状态(self, 是否开启: bool):
+        """是否开启=True 为开启断网模式，False 为关闭。调用 越界守卫.网络阀门。"""
+        from 越界守卫.网络阀门 import 开启断网模式, 关闭断网模式
+        if 是否开启:
+            开启断网模式()
+        else:
+            关闭断网模式()
