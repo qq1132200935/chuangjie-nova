@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <title>创界 NOVA 控制台</title>
+    <link rel="stylesheet" href="界面样式.css">
+</head>
+<body class="select-none">
+    <div id="app" data-theme="norm" class="h-screen w-screen flex flex-col transition-all duration-0">
+        
+        <!-- Header -->
+        <header class="h-12 shrink-0 flex items-center justify-between px-6 border-b z-20 glass-header" 
+                style="border-color: var(--sidebar-border);">
+            <div class="flex items-center gap-4">
+                <svg class="logo-svg" width="32" height="32" viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="logoGrad" x1="0" y1="0" x2="32" y2="32"><stop offset="0" stop-color="rgba(255,255,255,0.25)"/><stop offset="1" stop-color="transparent"/></linearGradient></defs><rect width="32" height="32" rx="4" fill="#1e293b"/><rect width="32" height="32" rx="4" fill="url(#logoGrad)"/><text x="16" y="22" text-anchor="middle" fill="white" font-weight="bold" font-size="16" font-family="system-ui">N</text></svg>
+                <h1 class="text-base font-bold" style="color: var(--text-primary);">创界 NOVA / 核心控制台</h1>
+            </div>
+            <div class="flex items-center gap-6">
+                <!-- Apple Switch -->
+                <div onclick="toggleMode()" class="flex items-center gap-2.5 cursor-pointer">
+                    <span id="mode-text" class="text-[10px] font-black uppercase tracking-widest" style="color: #94a3b8;">Norm</span>
+                    <div id="switch-bg" class="relative w-8 h-4.5 rounded-full bg-slate-300/50 transition-colors">
+                        <svg id="switch-thumb" class="absolute top-0.5 left-0.5 w-3.5 h-3.5 transition-transform" viewBox="0 0 14 14" xmlns="http://www.w3.org/2000/svg"><defs><linearGradient id="thumbGrad" x1="0" y1="0" x2="14" y2="14"><stop offset="0" stop-color="rgba(255,255,255,0.9)"/><stop offset="1" stop-color="rgba(255,255,255,0.6)"/></linearGradient></defs><circle cx="7" cy="7" r="6" fill="url(#thumbGrad)"/><circle cx="5" cy="5" r="2" fill="rgba(255,255,255,0.5)"/></svg>
+                    </div>
+                </div>
+                <div class="flex flex-col items-end">
+                    <span class="text-[9px] font-bold opacity-60" style="color: var(--text-secondary);">SYSTEM STAGE</span>
+                    <span class="text-xs font-black text-blue-600">STANDBY</span>
+                </div>
+                <button class="h-8 px-4 rounded font-bold text-xs btn-emergency active:scale-95">紧急终止</button>
+            </div>
+        </header>
+
+        <!-- Main -->
+        <div class="flex-1 flex overflow-hidden">
+            <aside id="sidebar" class="sidebar-left w-[180px] border-r flex flex-col z-10 glass-sidebar" 
+                   style="border-color: var(--sidebar-border);">
+                <div class="p-4 flex gap-2 border-b border-slate-100/10">
+                    <div class="w-8 h-8 rounded border flex items-center justify-center"><svg class="light-svg" width="32" height="32" viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg"><circle cx="16" cy="16" r="6" fill="rgba(59,130,246,0.95)"/><circle cx="16" cy="16" r="9" fill="#3b82f6" opacity="0.2"><animate attributeName="opacity" values="0.08;0.35;0.08" dur="2.8s" repeatCount="indefinite" calcMode="linear"/></circle></svg></div>
+                    <div class="w-8 h-8 rounded border flex items-center justify-center"><svg class="light-svg" width="32" height="32" viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg"><circle cx="16" cy="16" r="6" fill="rgba(203,213,225,0.9)"/><circle cx="16" cy="16" r="9" fill="#cbd5e1" opacity="0.2"><animate attributeName="opacity" values="0.1;0.3;0.1" dur="2.7s" repeatCount="indefinite" calcMode="linear"/></circle></svg></div>
+                </div>
+                <div class="task-console">
+                    <div class="task-row waiting" data-task="0"><div class="task-dot"></div><div class="task-bar"></div></div>
+                    <div class="task-row waiting" data-task="1"><div class="task-dot"></div><div class="task-bar"></div></div>
+                    <div class="task-row waiting" data-task="2"><div class="task-dot"></div><div class="task-bar"></div></div>
+                    <div class="task-row waiting" data-task="3"><div class="task-dot"></div><div class="task-bar"></div></div>
+                </div>
+            </aside>
+
+            <main class="flex-1 p-10 flex flex-col gap-4">
+                <div class="flex-1 border rounded-2xl relative overflow-hidden flex items-center justify-center glass-panel" 
+                     style="border-color: var(--panel-border);">
+                    <div class="absolute inset-0 workspace-grid opacity-50"></div>
+                    <span class="text-[10px] font-black tracking-[0.3em] opacity-20" style="color: var(--text-primary);">WAITING FOR EXECUTION SIGNAL...</span>
+                </div>
+                <div class="h-8 border rounded-xl px-3 flex items-center glass-panel" 
+                     style="border-color: var(--panel-border);">
+                    <input type="text" placeholder="在此输入指令..." class="w-full bg-transparent outline-none text-sm" style="color: var(--text-primary);">
+                </div>
+            </main>
+
+            <aside class="w-[240px] p-6 border-l flex flex-col gap-8" style="border-color: var(--sidebar-border);">
+                <div>
+                    <h3 class="text-[11px] font-black opacity-60 mb-5" style="color: var(--text-secondary);">RISK ANALYSIS</h3>
+                    <div class="p-5 border rounded-2xl glass-panel" style="border-color: var(--panel-border);">
+                        <div class="flex justify-between text-xs font-bold mb-4"><span style="color: var(--text-secondary);">风险等级</span><span class="text-emerald-500">低</span></div>
+                        <div class="h-2 bg-slate-200/20 rounded-full overflow-hidden"><div class="h-full bg-emerald-500 w-1/3"></div></div>
+                    </div>
+                </div>
+                <div class="flex-1 flex flex-col">
+                    <h3 class="text-[11px] font-black opacity-60 mb-5" style="color: var(--text-secondary);">随行日志</h3>
+                    <div class="flex-1 p-5 border rounded-2xl font-mono text-[10px] space-y-3 glass-panel" 
+                         style="border-color: var(--panel-border); color: var(--text-secondary);">
+                        <p><span class="opacity-50">[00:00:01]</span> 系统初始化完成。</p>
+                        <p><span class="opacity-50">[00:00:02]</span> 沙盒环境就绪。</p>
+                    </div>
+                </div>
+            </aside>
+        </div>
+
+        <!-- Footer -->
+        <footer class="h-10 border-t px-6 flex items-center justify-between text-[10px] font-black" 
+                style="background-color: var(--sidebar-bg); border-color: var(--sidebar-border); color: var(--text-secondary);">
+            <div class="flex items-center gap-6">
+                <span class="text-emerald-500">● RUNTIME ACTIVE</span>
+                <span>CPU 占用: 0%</span>
+            </div>
+            <span class="text-blue-400 border-b border-blue-400/20">V1.0.4-稳定版</span>
+        </footer>
+    </div>
+
+    <script>
+        let isPro = false;
+        function toggleMode() {
+            isPro = !isPro;
+            const app = document.getElementById('app');
+            const thumb = document.getElementById('switch-thumb');
+            const bg = document.getElementById('switch-bg');
+            const text = document.getElementById('mode-text');
+            
+            app.setAttribute('data-theme', isPro ? 'pro' : 'norm');
+
+            thumb.style.transform = isPro ? 'translateX(14px)' : 'translateX(0)';
+            bg.className = `relative w-8 h-4.5 rounded-full transition-colors ${isPro ? 'bg-blue-500' : 'bg-slate-300/50'}`;
+            text.innerText = isPro ? 'Pro Mode' : 'Norm';
+            text.style.color = isPro ? '#2563eb' : '#94a3b8';
+        }
+
+        window.appendLog = function(text) {
+            const panel = document.querySelector('.workspace-grid').parentElement;
+            const line = document.createElement("div");
+            line.style.position = "absolute";
+            line.style.bottom = "20px";
+            line.style.left = "20px";
+            line.style.fontSize = "11px";
+            line.style.color = "#94a3b8";
+            line.innerText = text;
+            panel.appendChild(line);
+        };
+    </script>
+
+    <!-- 任务树 = 项目树，任务系统 -->
+    <script type="module">
+        import './任务系统/任务总线.js';
+        import { TaskState } from './任务系统/任务状态.js';
+        import { initTaskTreeModule as initTaskTree } from './任务系统/任务树界面.js';
+
+        window.TaskState = TaskState;
+        window.createAITask = function (title) {
+            const id = TaskState.createTask(title);
+            console.log("TASK CREATED:", id);
+            return id;
+        };
+
+        window.startAITask = function (task_id) {
+            console.log("START AI TASK:", task_id);
+        };
+
+        window.addEventListener('DOMContentLoaded', () => {
+            initTaskTree();
+        });
+
+        window.NOVA_READY = true;
+        console.log("NOVA JS READY");
+    </script>
+</body>
+</html>

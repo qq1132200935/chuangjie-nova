@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="100%" height="100%" preserveAspectRatio="xMidYMid slice">
+  <rect width="100" height="100" fill="#1E293B"/>
+  <defs>
+    <radialGradient id="gp1">
+      <stop offset="0%" stop-color="#F87171" stop-opacity="0.9"/>
+      <stop offset="100%" stop-color="#F87171" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="gp2">
+      <stop offset="0%" stop-color="#475569" stop-opacity="0.5"/>
+      <stop offset="100%" stop-color="#475569" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <circle fill="url(#gp1)" cy="10" r="70">
+    <animate attributeName="cx" values="40;52;40" dur="17s" repeatCount="indefinite" fill="freeze" calcMode="linear"/>
+  </circle>
+  <circle cx="80" cy="85" r="50" fill="url(#gp2)"/>
+</svg>

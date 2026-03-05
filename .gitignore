@@ -1,0 +1,22 @@
+# Python
+__pycache__/
+*.pyc
+
+# IDE
+.vscode/
+.idea/
+
+# 系统
+.DS_Store
+Thumbs.db
+
+# 运行生成
+projects/
+tasks/
+
+# 日志
+stderr.txt
+*.log
+
+# 临时文件
+_ai_task_created.txt
